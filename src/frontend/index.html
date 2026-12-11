@@ -97,7 +97,7 @@
         <div class="section-heading">
           <span class="section-kicker">目标设备</span>
           <div class="section-title-row">
-            <h1>MAC 后缀定位</h1>
+            <h1>MAC 后缀四位定位</h1>
             <button id="addSuffixButton" class="add-suffix-button" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path d="M12 5v14"></path>
@@ -110,9 +110,6 @@
         </div>
 
         <form id="scanForm" class="scan-form" autocomplete="off" novalidate>
-          <div class="field-label-row">
-            <label class="field-label" for="macSuffix">MAC 后四位</label>
-          </div>
           <div id="suffixInputList" class="suffix-input-list">
             <div class="suffix-input-row" data-suffix-row>
               <div id="inputShell" class="input-shell">
@@ -133,6 +130,7 @@
                   spellcheck="false"
                   autocomplete="off"
                   autocapitalize="none"
+                  aria-label="MAC 后缀四位"
                   aria-invalid="false"
                   aria-describedby="inputError"
                   data-suffix-input>
@@ -324,6 +322,13 @@
             <p>还没有收藏的设备</p>
             <span>添加常用 MAC 后，这里会显示它们的当前 IP。</span>
             <button id="savedDevicesEmptyAddLarge" class="secondary-button" type="button">＋ 添加设备</button>
+          </div>
+          <div id="savedDevicesHeader" class="saved-device-header" hidden>
+            <span class="saved-device-header-cell saved-device-device-cell">设备</span>
+            <span class="saved-device-header-cell">当前 IP</span>
+            <span class="saved-device-header-cell">状态</span>
+            <span class="saved-device-header-cell saved-device-last">最后发现</span>
+            <span class="saved-device-header-cell saved-device-actions-cell">操作</span>
           </div>
           <div id="savedDevicesList" class="saved-devices-list" role="list"></div>
         </div>

@@ -2270,9 +2270,40 @@ html[data-theme="dark"] .workspace-footer {
   flex-direction: column;
 }
 
+.saved-device-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(120px, 1.1fr) minmax(140px, 1.4fr) 64px 100px 72px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-solid);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.saved-device-header[hidden] {
+  display: none;
+}
+
+.saved-device-header-cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saved-device-actions-cell {
+  text-align: right;
+}
+
 .saved-device-row {
   display: grid;
-  grid-template-columns: minmax(120px, 1.1fr) minmax(140px, 1.4fr) 64px 100px 30px;
+  grid-template-columns: minmax(120px, 1.1fr) minmax(140px, 1.4fr) 64px 100px 72px;
   align-items: center;
   gap: 10px;
   padding: 7px 14px;
@@ -2423,6 +2454,20 @@ html[data-theme="dark"] .workspace-footer {
 .saved-device-edit svg {
   width: 14px;
   height: 14px;
+}
+
+.saved-device-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+}
+
+.saved-device-delete {
+  padding: 3px 4px;
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 /* Dialogs */
@@ -2594,8 +2639,9 @@ body.has-modal {
 }
 
 @media (max-width: 900px) {
-  .saved-device-row {
-    grid-template-columns: minmax(100px, 1fr) minmax(120px, 1.3fr) 56px 28px;
+  .saved-device-row,
+  .saved-device-header {
+    grid-template-columns: minmax(100px, 1fr) minmax(120px, 1.3fr) 56px 72px;
   }
 
   .saved-device-last {

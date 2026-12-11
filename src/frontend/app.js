@@ -37,6 +37,8 @@ var TABLE_SORT_KEYS = {
 };
 var DEFAULT_INPUT_ERROR =
   "请输入 AA-BB、AA:BB 或 AABB 格式的 MAC 后四位。";
+var SAVED_MAC_INVALID_MESSAGE =
+  "请输入 4 位十六进制，例如 AA-BB / AA:BB / AABB";
 var API_CANDIDATES = (function buildCandidates() {
   // The Windows build serves the WebUI and the API from the same local
   // origin, so a relative API root is enough.
@@ -198,6 +200,28 @@ function sanitizeSavedMac(raw) {
     createdAt: Number.isFinite(createdAt) && createdAt > 0 ? createdAt : Date.now(),
     updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : Date.now()
   };
+}
+
+function parseSavedMacInput(value) {
+  var display = String(value || "").trim();
+  if (!display) {
+    return { display: display, normalized: "", error: "请输入 MAC 后四位。" };
+  }
+  var normalized = normalizeSuffix(display);
+  if (!normalized) {
+    return {
+      display: display,
+      normalized: "",
+      error: SAVED_MAC_INVALID_MESSAGE
+    };
+  }
+  return { display: display, normalized: normalized, error: "" };
+}
+
+function savedMacDuplicate(normalized, items, excludeId) {
+  return (Array.isArray(items) ? items : []).some(function (item) {
+    return item.normalized === normalized && item.id !== excludeId;
+  });
 }
 
 function readSavedMacs() {
@@ -1679,7 +1703,7 @@ function updateSuffixRowMetadata() {
     if (input) {
       input.setAttribute(
         "aria-label",
-        index === 0 ? "MAC 后四位" : "MAC 后四位 " + (index + 1)
+        index === 0 ? "MAC 后缀四位" : "MAC 后缀四位 " + (index + 1)
       );
     }
   });
@@ -3999,11 +4023,28 @@ function createSavedDeviceRow(entry) {
     openSavedDeviceDialog("edit", entry.id);
   });
 
+  var deleteButton = createSavedElement(
+    "button",
+    "text-button danger-text saved-device-delete",
+    "删除"
+  );
+  deleteButton.type = "button";
+  deleteButton.title = "删除";
+  deleteButton.setAttribute("aria-label", "删除 " + savedDeviceLabel(entry));
+  deleteButton.addEventListener("click", function (event) {
+    event.stopPropagation();
+    deleteSavedDeviceEntry(entry.id);
+  });
+
+  var actions = createSavedElement("div", "saved-device-actions");
+  actions.appendChild(editButton);
+  actions.appendChild(deleteButton);
+
   row.appendChild(main);
   row.appendChild(savedDeviceIpCell(entry, matches));
   row.appendChild(statusBadge);
   row.appendChild(lastSeen);
-  row.appendChild(editButton);
+  row.appendChild(actions);
   return row;
 }
 
@@ -4070,6 +4111,10 @@ function updateSavedDevicesLoading() {
   if (list) {
     list.classList.toggle("is-refreshing", loading);
   }
+  var header = byId("savedDevicesHeader");
+  if (header) {
+    header.hidden = state.savedMacs.length === 0;
+  }
   var sidebarRefresh = byId("refreshButton");
   if (sidebarRefresh) {
     sidebarRefresh.classList.toggle(
@@ -4099,6 +4144,10 @@ function renderSavedDevices() {
     emptyHint.hidden = items.length > 0 || state.inventoryScanning;
   }
   list.hidden = items.length === 0;
+  var header = byId("savedDevicesHeader");
+  if (header) {
+    header.hidden = items.length === 0;
+  }
   var emptyState = byId("savedDevicesEmptyState");
   if (emptyState) {
     emptyState.hidden = items.length > 0 || state.inventoryScanning;
@@ -4279,30 +4328,20 @@ function closeSavedDeviceDialog(force) {
 function validateSavedForm() {
   var macInput = byId("savedMacInput");
   var noteInput = byId("savedNoteInput");
-  var display = macInput.value.trim();
-  if (!display) {
-    showSavedMacError("请输入 MAC 后四位。");
+  var parsed = parseSavedMacInput(macInput.value);
+  if (parsed.error) {
+    showSavedMacError(parsed.error);
     macInput.focus();
     return null;
   }
-  var classification = classifySuffixInput(display);
-  var normalized = normalizeSuffix(display);
-  if (!normalized) {
-    showSavedMacError(inputErrorMessage(classification.status));
-    macInput.focus();
-    return null;
-  }
-  var duplicate = state.savedMacs.some(function (item) {
-    return item.normalized === normalized && item.id !== savedDialogId;
-  });
-  if (duplicate) {
+  if (savedMacDuplicate(parsed.normalized, state.savedMacs, savedDialogId)) {
     showSavedMacError("这个 MAC 已经保存过了。");
     macInput.focus();
     return null;
   }
   return {
-    display: display,
-    normalized: normalized,
+    display: parsed.display,
+    normalized: parsed.normalized,
     note: noteInput.value.trim().slice(0, SAVED_NOTE_LIMIT)
   };
 }
@@ -4363,6 +4402,34 @@ function saveSavedDevice() {
   updateControls();
   openSavedDeviceDialog("view", targetId);
   toast(editing ? "已更新" : "已保存", false);
+}
+
+function savedDeviceDeleteMessage(entry) {
+  return "确定删除「" + savedDeviceLabel(entry) + "」吗？删除后需重新添加。";
+}
+
+function removeSavedMac(items, id) {
+  return (Array.isArray(items) ? items : []).filter(function (item) {
+    return item.id !== id;
+  });
+}
+
+function deleteSavedDeviceEntry(id) {
+  var entry = state.savedMacs.filter(function (item) {
+    return item.id === id;
+  })[0];
+  if (!entry) {
+    return;
+  }
+  askConfirm(savedDeviceDeleteMessage(entry), "删除").then(function (ok) {
+    if (!ok) {
+      return;
+    }
+    persistSavedMacs(removeSavedMac(state.savedMacs, id));
+    renderSavedDevices();
+    updateControls();
+    toast("已删除", false);
+  });
 }
 
 function deleteSavedDevice() {
@@ -4555,7 +4622,9 @@ function bindSavedDeviceEvents() {
   var macInput = byId("savedMacInput");
   if (macInput) {
     macInput.addEventListener("input", function () {
-      showSavedMacError("");
+      if (!parseSavedMacInput(macInput.value).error) {
+        showSavedMacError("");
+      }
     });
     macInput.addEventListener("keydown", function (event) {
       if (event.key === "Enter") {
