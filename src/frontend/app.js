@@ -21,8 +21,10 @@ var CONTINUOUS_RESTART_DELAY_MS = 1100;
 var MAX_NO_MATCH_ROUNDS = 10;
 var MAX_SUFFIX_INPUTS = 8;
 var SAVED_MACS_KEY = "networkLocator.savedMacs.v1";
-var SAVED_MACS_LIMIT = 8;
+var SAVED_MACS_LIMIT = 200;
 var SAVED_NOTE_LIMIT = 100;
+var VIEW_SAVED = "saved";
+var VIEW_DEVICES = "devices";
 var SERVICE_RETRY_DELAY_MS = 2200;
 var REQUEST_TIMEOUT_MS = 12000;
 var INVENTORY_REQUEST_TIMEOUT_MS = 45000;
@@ -91,7 +93,8 @@ var state = {
   probedHosts: 0,
   jobId: "",
   savedMacs: [],
-  savedPanelCollapsed: false
+  savedPanelCollapsed: false,
+  activeView: VIEW_SAVED
 };
 
 function byId(id) {
@@ -1880,7 +1883,7 @@ function updateControls() {
           ? "清除筛选"
           : state.tableMode === "results"
             ? "重新识别网段"
-            : "刷新设备总表"
+            : "刷新全部设备"
   );
   updateSavedDevicesLoading();
 }
@@ -2484,7 +2487,7 @@ function paintTableRows(preserveSelection) {
 
   setText(
     "tableHeading",
-    state.tableMode === "results" ? "匹配结果" : "设备总表"
+    state.tableMode === "results" ? "匹配结果" : "全部设备"
   );
   setText("resultCount", rows.length);
   setHidden("tableToolbar", sourceRows.length === 0);
@@ -3015,7 +3018,7 @@ async function verifyCachedNetworks() {
     if (state.tableMode === "devices" && !state.deviceCacheRestoredAt) {
       setText(
         "resultSummary",
-        "网段校验失败，显示上次保存的网段；可手动刷新设备总表。"
+        "网段校验失败，显示上次保存的网段；可手动刷新全部设备。"
       );
     }
     return { ok: false, changed: false, added: [], removed: [] };
@@ -3038,7 +3041,7 @@ async function refreshDevices(showError) {
   }
   var networkIds = selectedNetworkIds();
   if (!networkIds.length) {
-    setText("resultSummary", "请至少选择一个活动网段后刷新设备总表。");
+    setText("resultSummary", "请至少选择一个活动网段后刷新全部设备。");
     if (showError) {
       toast("请至少选择一个活动网段。", true);
     }
@@ -3076,7 +3079,7 @@ async function refreshDevices(showError) {
       new Set(state.warnings.concat([describeError(error)]))
     );
     renderWarnings();
-    setText("resultSummary", "设备总表探测失败，请检查网络或服务状态。");
+    setText("resultSummary", "全部设备探测失败，请检查网络或服务状态。");
     if (showError) {
       toast(describeError(error), true);
     }
@@ -3323,6 +3326,7 @@ async function startScan(options) {
   state.scanStatus = "discovering";
   clearContinuousRestart();
   if (!startOptions.continuousCycle) {
+    setView(VIEW_DEVICES);
     clearResultsForNewScan();
     setProgress(0, true, "正在启动扫描");
     setScanState("running", "正在启动扫描", "准备读取当前物理网段。");
@@ -3682,9 +3686,11 @@ function scanPaneHeightBounds() {
   var sidebar = document.querySelector(".sidebar");
   var footer = document.querySelector(".sidebar-footer");
   var splitter = byId("networkResizer");
+  var nav = document.querySelector(".sidebar-nav");
   var available = sidebar.clientHeight -
     footer.offsetHeight -
-    splitter.offsetHeight;
+    splitter.offsetHeight -
+    (nav ? nav.offsetHeight : 0);
   var maximum = Math.max(
     MIN_SCAN_PANE_HEIGHT,
     Math.min(560, available - MIN_NETWORK_PANE_HEIGHT)
@@ -4001,12 +4007,46 @@ function createSavedDeviceRow(entry) {
   return row;
 }
 
+function setView(view, options) {
+  var next = view === VIEW_DEVICES ? VIEW_DEVICES : VIEW_SAVED;
+  var changed = state.activeView !== next;
+  state.activeView = next;
+  var workspace = document.querySelector(".workspace");
+  if (workspace) {
+    workspace.setAttribute("data-view", next);
+  }
+  var navItems = document.querySelectorAll
+    ? document.querySelectorAll(".sidebar-nav-item")
+    : [];
+  for (var index = 0; index < navItems.length; index += 1) {
+    var item = navItems[index];
+    var active = item.getAttribute("data-view") === next;
+    item.classList.toggle("is-active", active);
+    if (active) {
+      item.setAttribute("aria-current", "page");
+    } else {
+      item.removeAttribute("aria-current");
+    }
+  }
+  renderSavedDevices();
+  updateControls();
+  if (changed && next === VIEW_DEVICES && options && options.focusFilter) {
+    var filter = byId("tableFilter");
+    if (filter) {
+      filter.focus();
+    }
+  }
+  return changed;
+}
+
 function updateSavedDevicesLoading() {
   var loading = !!state.inventoryScanning;
   var panel = byId("savedDevicesPanel");
   if (panel) {
     panel.setAttribute("aria-busy", loading ? "true" : "false");
-    panel.hidden = state.savedMacs.length === 0 && !loading;
+    panel.hidden = state.savedMacs.length === 0 &&
+      !loading &&
+      state.activeView !== VIEW_SAVED;
   }
   var emptyHint = byId("savedDevicesEmptyHint");
   if (emptyHint) {
@@ -4052,11 +4092,17 @@ function renderSavedDevices() {
   setText("savedDevicesCount", items.length + " / " + SAVED_MACS_LIMIT);
   var list = byId("savedDevicesList");
   var emptyHint = byId("savedDevicesEmptyHint");
-  panel.hidden = items.length === 0 && !state.inventoryScanning;
+  panel.hidden = items.length === 0 &&
+    !state.inventoryScanning &&
+    state.activeView !== VIEW_SAVED;
   if (emptyHint) {
     emptyHint.hidden = items.length > 0 || state.inventoryScanning;
   }
   list.hidden = items.length === 0;
+  var emptyState = byId("savedDevicesEmptyState");
+  if (emptyState) {
+    emptyState.hidden = items.length > 0 || state.inventoryScanning;
+  }
   while (list.firstChild) {
     list.removeChild(list.firstChild);
   }
@@ -4450,6 +4496,12 @@ function bindSavedDeviceEvents() {
       openSavedDeviceDialog("create");
     });
   }
+  var emptyAddLargeButton = byId("savedDevicesEmptyAddLarge");
+  if (emptyAddLargeButton) {
+    emptyAddLargeButton.addEventListener("click", function () {
+      openSavedDeviceDialog("create");
+    });
+  }
   var toggle = byId("savedDevicesToggle");
   if (toggle) {
     toggle.addEventListener("click", function () {
@@ -4722,6 +4774,14 @@ function bindEvents() {
     });
   });
 
+  var navItems = document.querySelectorAll(".sidebar-nav-item");
+  navItems.forEach(function (item) {
+    item.addEventListener("click", function () {
+      var view = item.getAttribute("data-view");
+      setView(view, { focusFilter: view === VIEW_DEVICES });
+    });
+  });
+
   byId("scanForm").addEventListener("submit", function (event) {
     event.preventDefault();
     startScan();
@@ -4800,7 +4860,7 @@ async function boot() {
   bindTooltips();
   state.savedMacs = readSavedMacs();
   bindSavedDeviceEvents();
-  renderSavedDevices();
+  setView(VIEW_SAVED);
   var restored = restoreSearchIntent();
   var cachedNetworks = restoreNetworkCache();
   restoreNetworkSelection();

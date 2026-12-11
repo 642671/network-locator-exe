@@ -3468,3 +3468,176 @@ html[data-theme="dark"] .secondary-button {
 .section-title-row h1 {
   margin: 0;
 }
+
+/* === 1.2.0: sidebar views, compact header bars === */
+:root {
+  --titlebar-height: 40px;
+}
+
+.sidebar {
+  grid-template-rows:
+    auto
+    minmax(280px, var(--scan-pane-height))
+    var(--panel-resizer-size)
+    minmax(200px, 1fr)
+    auto;
+}
+
+.sidebar-nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--glass-soft);
+}
+
+.titlebar-theme-button {
+  width: 32px;
+  height: 32px;
+  border-color: var(--line);
+  background: var(--glass-soft);
+}
+
+.sidebar-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.sidebar-nav-item svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+}
+
+.sidebar-nav-item:hover {
+  background: var(--glass-hover);
+  color: var(--text);
+}
+
+.sidebar-nav-item.is-active {
+  border-color: var(--line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* One workspace view at a time: 我的设备 or 全部设备. */
+.workspace[data-view="saved"] .device-table-header,
+.workspace[data-view="saved"] .results-surface,
+.workspace[data-view="saved"] .workspace-footer,
+.workspace[data-view="devices"] .saved-section-header,
+.workspace[data-view="devices"] #savedDevicesPanel {
+  display: none;
+}
+
+.workspace[data-view="saved"] #savedDevicesPanel {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.workspace[data-view="saved"] .saved-devices-body {
+  display: flex;
+  min-height: 0;
+  max-height: none;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.workspace[data-view="saved"] .saved-device-row {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.saved-devices-empty-state {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 28px 18px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.saved-devices-empty-state svg {
+  width: 46px;
+  height: 46px;
+  margin-bottom: 4px;
+  color: var(--faint);
+  stroke-width: 1.6;
+}
+
+.saved-devices-empty-state p {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.saved-devices-empty-state span {
+  font-size: 11px;
+}
+
+.saved-devices-empty-state .secondary-button {
+  margin-top: 8px;
+}
+
+/* Squeeze the chrome bars so the 1120x720 window fits more device rows. */
+.window-titlebar {
+  height: var(--titlebar-height);
+}
+
+.workspace-header {
+  min-height: 36px;
+  padding: 0 14px;
+}
+
+.workspace-heading h2 {
+  font-size: 12.5px;
+}
+
+.workspace-heading p {
+  margin-top: 2px;
+}
+
+.table-toolbar {
+  min-height: 34px;
+  padding: 2px 14px;
+}
+
+.results-table th {
+  height: 30px;
+}
+
+.sort-button {
+  height: 30px;
+}
+
+.results-table td {
+  height: 36px;
+}
+
+.sidebar-footer {
+  min-height: 28px;
+}

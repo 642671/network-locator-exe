@@ -72,8 +72,8 @@ test("reading saved MACs drops duplicates, invalid entries, and excess items", (
     { display: "C3D4" },
     { display: "not-a-mac" }
   ];
-  for (let index = 0; index < 10; index += 1) {
-    items.push({ display: "AA" + String(index).padStart(2, "0") });
+  for (let index = 0; index < 260; index += 1) {
+    items.push({ display: (0x1000 + index).toString(16).toUpperCase() });
   }
   storage.set(
     context.SAVED_MACS_KEY,
@@ -85,6 +85,23 @@ test("reading saved MACs drops duplicates, invalid entries, and excess items", (
   assert.equal(entries[0].normalized, "A1B2");
   assert.equal(entries[0].note, "first");
   assert.equal(new Set(entries.map((entry) => entry.normalized)).size, entries.length);
+});
+
+test("the full 200-entry saved MAC limit persists and reads back", () => {
+  const items = [];
+  for (let index = 0; index < context.SAVED_MACS_LIMIT; index += 1) {
+    items.push(context.sanitizeSavedMac({
+      display: (0x2000 + index).toString(16).toUpperCase(),
+      note: "device-" + index
+    }));
+  }
+  assert.equal(items.length, 200);
+  assert.equal(context.persistSavedMacs(items), true);
+  assert.equal(context.state.savedMacs.length, 200);
+
+  const stored = JSON.parse(storage.get(context.SAVED_MACS_KEY));
+  assert.equal(stored.items.length, 200);
+  assert.equal(context.readSavedMacs().length, 200);
 });
 
 test("persisting saved MACs writes a versioned payload and updates state", () => {
@@ -169,7 +186,13 @@ test("merging a device scan fills last-seen fields for saved MACs", () => {
 });
 
 test("the saved MAC limit and note limit stay at the agreed values", () => {
-  assert.equal(context.SAVED_MACS_LIMIT, 8);
+  assert.equal(context.SAVED_MACS_LIMIT, 200);
   assert.equal(context.SAVED_NOTE_LIMIT, 100);
   assert.equal(context.SAVED_MACS_KEY, "networkLocator.savedMacs.v1");
+});
+
+test("the app starts on the 我的设备 view", () => {
+  assert.equal(context.VIEW_SAVED, "saved");
+  assert.equal(context.VIEW_DEVICES, "devices");
+  assert.equal(context.state.activeView, "saved");
 });
