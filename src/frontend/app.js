@@ -22,7 +22,9 @@ var MAX_NO_MATCH_ROUNDS = 10;
 var MAX_SUFFIX_INPUTS = 8;
 var SAVED_MACS_KEY = "networkLocator.savedMacs.v1";
 var SAVED_MACS_LIMIT = 200;
+var SAVED_NAME_LIMIT = 50;
 var SAVED_NOTE_LIMIT = 100;
+var SAVED_NAME_FALLBACK = "未命名设备";
 var VIEW_SAVED = "saved";
 var VIEW_DEVICES = "devices";
 var SERVICE_RETRY_DELAY_MS = 2200;
@@ -164,6 +166,34 @@ function deviceMacSuffix(value) {
   return mac.length >= 4 ? mac.slice(-4) : "";
 }
 
+function formatMacDisplay(value) {
+  var mac = normalizeDeviceMac(value);
+  if (mac.length === 4) {
+    return mac.slice(0, 2) + "-" + mac.slice(2);
+  }
+  if (mac.length === 12) {
+    return mac.match(/.{2}/g).join("-");
+  }
+  return String(value || "").trim();
+}
+
+function formatSavedMacSuffix(entry) {
+  var suffix = entry && entry.normalized
+    ? entry.normalized
+    : normalizeSuffix(entry && entry.display);
+  if (suffix && suffix.length === 4) {
+    return suffix.slice(0, 2) + "-" + suffix.slice(2);
+  }
+  return entry ? formatMacDisplay(entry.display) : "";
+}
+
+function formatSavedFullMac(entry) {
+  var full = entry && entry.lastSeenFullMac
+    ? normalizeDeviceMac(entry.lastSeenFullMac)
+    : "";
+  return full.length === 12 ? formatMacDisplay(full) : "";
+}
+
 function createSavedMacId() {
   var cryptoObject = window.crypto;
   if (cryptoObject && typeof cryptoObject.randomUUID === "function") {
@@ -182,11 +212,13 @@ function sanitizeSavedMac(raw) {
     return null;
   }
   var note = String(raw.note || "").trim().slice(0, SAVED_NOTE_LIMIT);
+  var name = String(raw.name || "").trim().slice(0, SAVED_NAME_LIMIT);
   var lastSeenAt = Number(raw.lastSeenAt);
   var createdAt = Number(raw.createdAt);
   var updatedAt = Number(raw.updatedAt);
   return {
     id: typeof raw.id === "string" && raw.id ? raw.id : createSavedMacId(),
+    name: name,
     display: display,
     normalized: normalized,
     note: note,
@@ -3629,18 +3661,23 @@ function hideTooltip() {
   setHidden("glassTooltip", true);
 }
 
+function bindTooltipTarget(target) {
+  if (!target) {
+    return;
+  }
+  target.addEventListener("mouseenter", function () {
+    showTooltip(target);
+  });
+  target.addEventListener("mouseleave", hideTooltip);
+  target.addEventListener("focus", function () {
+    showTooltip(target);
+  });
+  target.addEventListener("blur", hideTooltip);
+}
+
 function bindTooltips() {
   var targets = document.querySelectorAll("[data-tooltip]");
-  targets.forEach(function (target) {
-    target.addEventListener("mouseenter", function () {
-      showTooltip(target);
-    });
-    target.addEventListener("mouseleave", hideTooltip);
-    target.addEventListener("focus", function () {
-      showTooltip(target);
-    });
-    target.addEventListener("blur", hideTooltip);
-  });
+  targets.forEach(bindTooltipTarget);
   document.addEventListener("scroll", hideTooltip, true);
   window.addEventListener("resize", hideTooltip);
 }
@@ -3881,7 +3918,7 @@ async function checkBackend(quiet) {
 var savedDialogMode = "";
 var savedDialogId = "";
 var savedDialogReturnFocus = null;
-var savedDialogOriginal = { display: "", note: "" };
+var savedDialogOriginal = { name: "", display: "", note: "" };
 var confirmResolver = null;
 
 function createSavedElement(tag, className, text) {
@@ -3895,8 +3932,15 @@ function createSavedElement(tag, className, text) {
   return element;
 }
 
+function savedDeviceName(entry) {
+  return entry && entry.name ? entry.name : SAVED_NAME_FALLBACK;
+}
+
 function savedDeviceLabel(entry) {
-  return entry && entry.note ? entry.note : entry.display;
+  if (!entry) {
+    return "";
+  }
+  return entry.name || entry.note || entry.display;
 }
 
 function copySavedIp(ip) {
@@ -3965,6 +4009,7 @@ function savedDeviceIpCell(entry, matches) {
 function createSavedDeviceRow(entry) {
   var matches = matchSavedMac(entry, state.devices);
   var status = savedMacStatus(matches);
+  var label = savedDeviceLabel(entry);
   var row = createSavedElement("div", "saved-device-row");
   row.setAttribute("role", "listitem");
   row.setAttribute("data-saved-id", entry.id);
@@ -3972,10 +4017,7 @@ function createSavedDeviceRow(entry) {
   var main = createSavedElement("div", "saved-device-main");
   main.tabIndex = 0;
   main.setAttribute("role", "button");
-  main.setAttribute(
-    "aria-label",
-    "查看 " + savedDeviceLabel(entry) + " 的详情"
-  );
+  main.setAttribute("aria-label", "查看 " + label + " 的详情");
   main.addEventListener("click", function () {
     openSavedDeviceDialog("view", entry.id);
   });
@@ -3986,34 +4028,45 @@ function createSavedDeviceRow(entry) {
     }
   });
 
+  var name = createSavedElement(
+    "span",
+    "saved-device-name" + (entry.name ? "" : " is-empty"),
+    savedDeviceName(entry)
+  );
+  main.appendChild(name);
+
+  var macText = formatSavedMacSuffix(entry);
+  var fullMac = formatSavedFullMac(entry);
+  var mac = createSavedElement(
+    "span",
+    "saved-device-mac mono-value",
+    macText
+  );
+  mac.title = fullMac
+    ? "完整 MAC " + fullMac
+    : "MAC 后四位 " + macText;
+
   var note = createSavedElement(
     "span",
     "saved-device-note" + (entry.note ? "" : " is-empty"),
     entry.note || "未填写用途"
   );
-  var mac = createSavedElement(
-    "span",
-    "saved-device-mac mono-value",
-    entry.display
-  );
-  main.appendChild(note);
-  main.appendChild(mac);
 
   var statusBadge = createSavedElement(
     "span",
     "saved-device-status " + status.className,
     status.label
   );
-  var lastSeen = createSavedElement(
-    "span",
-    "saved-device-last",
-    formatSavedLastSeen(entry, matches)
-  );
+  statusBadge.title = "最后发现：" + formatSavedLastSeen(entry, matches);
 
-  var editButton = createSavedElement("button", "icon-button saved-device-edit");
+  var editButton = createSavedElement(
+    "button",
+    "icon-button saved-device-action saved-device-edit"
+  );
   editButton.type = "button";
   editButton.title = "编辑";
-  editButton.setAttribute("aria-label", "编辑 " + savedDeviceLabel(entry));
+  editButton.setAttribute("data-tooltip", "编辑");
+  editButton.setAttribute("aria-label", "编辑 " + label);
   editButton.innerHTML =
     '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
     '<path d="M4 20h4l10-10-4-4L4 16v4Z"></path>' +
@@ -4025,12 +4078,19 @@ function createSavedDeviceRow(entry) {
 
   var deleteButton = createSavedElement(
     "button",
-    "text-button danger-text saved-device-delete",
-    "删除"
+    "icon-button saved-device-action saved-device-delete"
   );
   deleteButton.type = "button";
   deleteButton.title = "删除";
-  deleteButton.setAttribute("aria-label", "删除 " + savedDeviceLabel(entry));
+  deleteButton.setAttribute("data-tooltip", "删除");
+  deleteButton.setAttribute("aria-label", "删除 " + label);
+  deleteButton.innerHTML =
+    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+    '<path d="M4 7h16"></path>' +
+    '<path d="M9 7V5h6v2"></path>' +
+    '<path d="m6 7 1 13h10l1-13"></path>' +
+    '<path d="M10 11v6"></path>' +
+    '<path d="M14 11v6"></path></svg>';
   deleteButton.addEventListener("click", function (event) {
     event.stopPropagation();
     deleteSavedDeviceEntry(entry.id);
@@ -4039,11 +4099,14 @@ function createSavedDeviceRow(entry) {
   var actions = createSavedElement("div", "saved-device-actions");
   actions.appendChild(editButton);
   actions.appendChild(deleteButton);
+  bindTooltipTarget(editButton);
+  bindTooltipTarget(deleteButton);
 
   row.appendChild(main);
+  row.appendChild(mac);
   row.appendChild(savedDeviceIpCell(entry, matches));
+  row.appendChild(note);
   row.appendChild(statusBadge);
-  row.appendChild(lastSeen);
   row.appendChild(actions);
   return row;
 }
@@ -4187,7 +4250,9 @@ function renderSavedDevices() {
 
 function fillSavedView(entry) {
   var matches = matchSavedMac(entry, state.devices);
-  setText("savedViewMac", entry.display);
+  setText("savedViewName", savedDeviceName(entry));
+  setText("savedViewMac", formatSavedMacSuffix(entry));
+  setText("savedViewFullMac", formatSavedFullMac(entry) || "未获取");
   setText("savedViewNote", entry.note || "未填写用途");
   var ipText = matches.map(function (device) {
     return device.ip;
@@ -4214,6 +4279,17 @@ function updateSavedNoteCount() {
   );
 }
 
+function updateSavedNameCount() {
+  var input = byId("savedNameInput");
+  if (!input) {
+    return;
+  }
+  setText(
+    "savedNameCount",
+    Math.min(input.value.length, SAVED_NAME_LIMIT) + " / " + SAVED_NAME_LIMIT
+  );
+}
+
 function showSavedMacError(message) {
   var error = byId("savedMacError");
   if (error) {
@@ -4232,15 +4308,18 @@ function isSavedFormDirty() {
   }
   var macInput = byId("savedMacInput");
   var noteInput = byId("savedNoteInput");
-  if (!macInput || !noteInput) {
+  var nameInput = byId("savedNameInput");
+  if (!macInput || !noteInput || !nameInput) {
     return false;
   }
   var display = macInput.value.trim();
   var note = noteInput.value.trim();
+  var name = nameInput.value.trim();
   if (savedDialogMode === "create") {
-    return !!(display || note);
+    return !!(display || note || name);
   }
-  return display !== savedDialogOriginal.display ||
+  return name !== savedDialogOriginal.name ||
+    display !== savedDialogOriginal.display ||
     note !== savedDialogOriginal.note;
 }
 
@@ -4271,17 +4350,28 @@ function openSavedDeviceDialog(mode, id) {
   var form = byId("savedDeviceForm");
   view.hidden = mode !== "view";
   form.hidden = mode === "view";
-  setText("savedDialogTitle", "已保存的 MAC");
+  dialog.setAttribute(
+    "aria-labelledby",
+    mode === "view" ? "savedDialogTitle" : "savedFormTitle"
+  );
+  setText("savedDialogTitle", "设备详情");
   setText("savedFormTitle", mode === "create" ? "添加 MAC" : "编辑 MAC");
   if (mode === "view") {
     fillSavedView(entry);
   } else {
     var display = entry ? entry.display : "";
     var note = entry ? entry.note : "";
+    var name = entry ? entry.name : "";
+    byId("savedNameInput").value = name;
     byId("savedMacInput").value = display;
     byId("savedNoteInput").value = note;
-    savedDialogOriginal = { display: display.trim(), note: note.trim() };
+    savedDialogOriginal = {
+      name: name.trim(),
+      display: display.trim(),
+      note: note.trim()
+    };
     showSavedMacError("");
+    updateSavedNameCount();
     updateSavedNoteCount();
   }
   dialog.hidden = false;
@@ -4328,6 +4418,7 @@ function closeSavedDeviceDialog(force) {
 function validateSavedForm() {
   var macInput = byId("savedMacInput");
   var noteInput = byId("savedNoteInput");
+  var nameInput = byId("savedNameInput");
   var parsed = parseSavedMacInput(macInput.value);
   if (parsed.error) {
     showSavedMacError(parsed.error);
@@ -4340,9 +4431,45 @@ function validateSavedForm() {
     return null;
   }
   return {
+    name: nameInput.value.trim().slice(0, SAVED_NAME_LIMIT),
     display: parsed.display,
     normalized: parsed.normalized,
     note: noteInput.value.trim().slice(0, SAVED_NOTE_LIMIT)
+  };
+}
+
+function createSavedEntry(values, id, now) {
+  return {
+    id: id,
+    name: values.name,
+    display: values.display,
+    normalized: values.normalized,
+    note: values.note,
+    lastSeenIp: "",
+    lastSeenFullMac: "",
+    lastSeenInterface: "",
+    lastSeenRange: "",
+    lastSeenAt: 0,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+function updateSavedEntry(item, values, now) {
+  var macChanged = item.normalized !== values.normalized;
+  return {
+    id: item.id,
+    name: values.name,
+    display: values.display,
+    normalized: values.normalized,
+    note: values.note,
+    lastSeenIp: macChanged ? "" : item.lastSeenIp,
+    lastSeenFullMac: macChanged ? "" : item.lastSeenFullMac,
+    lastSeenInterface: macChanged ? "" : item.lastSeenInterface,
+    lastSeenRange: macChanged ? "" : item.lastSeenRange,
+    lastSeenAt: macChanged ? 0 : item.lastSeenAt,
+    createdAt: item.createdAt,
+    updatedAt: now
   };
 }
 
@@ -4364,35 +4491,10 @@ function saveSavedDevice() {
       if (item.id !== targetId) {
         return item;
       }
-      var macChanged = item.normalized !== values.normalized;
-      return {
-        id: item.id,
-        display: values.display,
-        normalized: values.normalized,
-        note: values.note,
-        lastSeenIp: macChanged ? "" : item.lastSeenIp,
-        lastSeenFullMac: macChanged ? "" : item.lastSeenFullMac,
-        lastSeenInterface: macChanged ? "" : item.lastSeenInterface,
-        lastSeenRange: macChanged ? "" : item.lastSeenRange,
-        lastSeenAt: macChanged ? 0 : item.lastSeenAt,
-        createdAt: item.createdAt,
-        updatedAt: now
-      };
+      return updateSavedEntry(item, values, now);
     });
   } else {
-    var entry = {
-      id: createSavedMacId(),
-      display: values.display,
-      normalized: values.normalized,
-      note: values.note,
-      lastSeenIp: "",
-      lastSeenFullMac: "",
-      lastSeenInterface: "",
-      lastSeenRange: "",
-      lastSeenAt: 0,
-      createdAt: now,
-      updatedAt: now
-    };
+    var entry = createSavedEntry(values, createSavedMacId(), now);
     next.push(entry);
     targetId = entry.id;
   }
@@ -4627,6 +4729,16 @@ function bindSavedDeviceEvents() {
       }
     });
     macInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        saveSavedDevice();
+      }
+    });
+  }
+  var nameInput = byId("savedNameInput");
+  if (nameInput) {
+    nameInput.addEventListener("input", updateSavedNameCount);
+    nameInput.addEventListener("keydown", function (event) {
       if (event.key === "Enter") {
         event.preventDefault();
         saveSavedDevice();

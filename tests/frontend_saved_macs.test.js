@@ -48,9 +48,115 @@ test("saved MAC entries keep the typed display and normalize the suffix", () => 
   assert.equal(entry.display, "a1:b2");
   assert.equal(entry.normalized, "A1B2");
   assert.equal(entry.note, "客厅电视");
+  assert.equal(entry.name, "");
   assert.equal(entry.lastSeenIp, "");
   assert.equal(entry.lastSeenAt, 0);
   assert.ok(entry.id);
+});
+
+test("device names trim, cap at the limit, and default empty", () => {
+  const named = context.sanitizeSavedMac({
+    display: "A1B2",
+    name: "  客厅电视  "
+  });
+  assert.equal(named.name, "客厅电视");
+
+  const long = context.sanitizeSavedMac({
+    display: "A1B2",
+    name: "名".repeat(80)
+  });
+  assert.equal(long.name.length, context.SAVED_NAME_LIMIT);
+  assert.equal(context.SAVED_NAME_LIMIT, 50);
+  assert.equal(context.SAVED_NAME_FALLBACK, "未命名设备");
+});
+
+test("old saved data without a name migrates without losing entries", () => {
+  const legacy = [{
+    id: "legacy-id",
+    display: "A1-B2",
+    normalized: "A1B2",
+    note: "旧数据",
+    lastSeenIp: "192.0.2.10",
+    lastSeenAt: 1700000000000,
+    createdAt: 1600000000000,
+    updatedAt: 1600000000000
+  }];
+  storage.set(
+    context.SAVED_MACS_KEY,
+    JSON.stringify({ version: 1, items: legacy })
+  );
+
+  const entries = context.readSavedMacs();
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].id, "legacy-id");
+  assert.equal(entries[0].name, "");
+  assert.equal(entries[0].note, "旧数据");
+  assert.equal(entries[0].lastSeenIp, "192.0.2.10");
+  assert.equal(entries[0].lastSeenAt, 1700000000000);
+  assert.equal(context.savedDeviceName(entries[0]), "未命名设备");
+  assert.equal(context.savedDeviceLabel(entries[0]), "旧数据");
+});
+
+test("saved MACs display as readable dashed pairs", () => {
+  const suffix = context.sanitizeSavedMac({ display: "a1:b2" });
+  assert.equal(context.formatSavedMacSuffix(suffix), "A1-B2");
+  assert.equal(context.formatSavedFullMac(suffix), "");
+
+  suffix.lastSeenFullMac = "0242AC11A1B2";
+  assert.equal(context.formatSavedMacSuffix(suffix), "A1-B2");
+  assert.equal(context.formatSavedFullMac(suffix), "02-42-AC-11-A1-B2");
+  assert.equal(context.formatMacDisplay("AABB"), "AA-BB");
+  assert.equal(context.formatMacDisplay("02-42-AC-11-A1-B2"), "02-42-AC-11-A1-B2");
+});
+
+test("editing only the name keeps the cached last-seen data", () => {
+  const item = context.sanitizeSavedMac({
+    display: "A1B2",
+    id: "keep-last-seen",
+    name: "旧名字",
+    note: "打印机"
+  });
+  item.lastSeenIp = "192.0.2.10";
+  item.lastSeenFullMac = "0242AC11A1B2";
+  item.lastSeenRange = "192.0.2.0/24";
+  item.lastSeenAt = 1700000000000;
+
+  const updated = context.updateSavedEntry(item, {
+    name: "新名字",
+    display: "a1:b2",
+    normalized: "A1B2",
+    note: "打印机"
+  }, 1800000000000);
+
+  assert.equal(updated.name, "新名字");
+  assert.equal(updated.lastSeenIp, "192.0.2.10");
+  assert.equal(updated.lastSeenFullMac, "0242AC11A1B2");
+  assert.equal(updated.lastSeenAt, 1700000000000);
+  assert.equal(updated.createdAt, item.createdAt);
+  assert.equal(updated.updatedAt, 1800000000000);
+
+  const moved = context.updateSavedEntry(item, {
+    name: "新名字",
+    display: "C3D4",
+    normalized: "C3D4",
+    note: "打印机"
+  }, 1800000000000);
+  assert.equal(moved.lastSeenIp, "");
+  assert.equal(moved.lastSeenAt, 0);
+  assert.equal(moved.name, "新名字");
+});
+
+test("creating an entry stores the optional name", () => {
+  const created = context.createSavedEntry({
+    name: "财务打印机",
+    display: "C3-D4",
+    normalized: "C3D4",
+    note: "二楼"
+  }, "new-id", 1700000000000);
+  assert.equal(created.name, "财务打印机");
+  assert.equal(created.display, "C3-D4");
+  assert.equal(created.note, "二楼");
+  assert.equal(created.id, "new-id");
 });
 
 test("saved MAC entries reject invalid suffixes and cap the note", () => {
@@ -166,8 +272,12 @@ test("saved MAC status distinguishes online, recent, and missing devices", () =>
   assert.equal(context.savedMacStatus([]).label, "离线");
 });
 
-test("merging a device scan fills last-seen fields for saved MACs", () => {
-  const entry = context.sanitizeSavedMac({ display: "A1B2" });
+test("merging a device scan fills last-seen fields without touching name or note", () => {
+  const entry = context.sanitizeSavedMac({
+    display: "A1B2",
+    name: "客厅电视",
+    note: "电视盒子"
+  });
   context.state.savedMacs = [entry];
   const devices = [{
     interface: "eth1",
@@ -182,11 +292,14 @@ test("merging a device scan fills last-seen fields for saved MACs", () => {
   assert.equal(context.state.savedMacs[0].lastSeenFullMac, "0242AC11A1B2");
   assert.equal(context.state.savedMacs[0].lastSeenRange, "10.0.0.0/24");
   assert.ok(context.state.savedMacs[0].lastSeenAt > 0);
+  assert.equal(context.state.savedMacs[0].name, "客厅电视");
+  assert.equal(context.state.savedMacs[0].note, "电视盒子");
   context.flushSavedMacsWrite();
 });
 
-test("the saved MAC limit and note limit stay at the agreed values", () => {
+test("the saved MAC limit and text limits stay at the agreed values", () => {
   assert.equal(context.SAVED_MACS_LIMIT, 200);
+  assert.equal(context.SAVED_NAME_LIMIT, 50);
   assert.equal(context.SAVED_NOTE_LIMIT, 100);
   assert.equal(context.SAVED_MACS_KEY, "networkLocator.savedMacs.v1");
 });
@@ -281,19 +394,84 @@ test("deleting a saved device asks for confirmation and removes only that entry"
   );
 });
 
-test("the saved device list has a header row and a delete action", () => {
+test("the saved device list has six aligned header columns and icon actions", () => {
   const html = fs.readFileSync(
     path.join(__dirname, "..", "src", "frontend", "index.html"),
     "utf8"
   );
   assert.match(html, /id="savedDevicesHeader"/);
-  for (const label of ["设备", "当前 IP", "状态", "最后发现", "操作"]) {
+  const labels = ["设备名称", "MAC 地址", "当前 IP", "用途", "状态", "操作"];
+  for (const label of labels) {
     assert.ok(
       html.includes(`>${label}<`),
       `missing saved device header label: ${label}`
     );
   }
-  assert.match(context.createSavedDeviceRow.toString(), /saved-device-delete/);
+  assert.ok(!html.includes("最后发现</span>"));
+  assert.ok(html.includes('id="savedNameInput"'));
+  assert.ok(html.includes('id="savedViewName"'));
+  assert.ok(html.includes('maxlength="50"'));
+
+  const rowSource = context.createSavedDeviceRow.toString();
+  assert.match(rowSource, /saved-device-name/);
+  assert.match(rowSource, /saved-device-mac/);
+  assert.match(rowSource, /saved-device-action/);
+  assert.match(rowSource, /saved-device-delete/);
+  assert.match(rowSource, /aria-label/);
+  assert.match(rowSource, /data-tooltip/);
+  assert.match(rowSource, /bindTooltipTarget/);
+  assert.match(rowSource, /M4 7h16/);
+});
+
+test("the saved device dialog switches its accessible label and shows new fields", () => {
+  const html = fs.readFileSync(
+    path.join(__dirname, "..", "src", "frontend", "index.html"),
+    "utf8"
+  );
+  for (const id of [
+    "savedViewName",
+    "savedViewNote",
+    "savedViewMac",
+    "savedViewFullMac",
+    "savedViewIp",
+    "savedViewLastSeen"
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), "missing detail field: " + id);
+  }
+  assert.ok(html.includes(">设备名称<"));
+  assert.ok(html.includes(">完整 MAC<"));
+  assert.ok(html.includes(">设备详情<"));
+  assert.match(
+    context.openSavedDeviceDialog.toString(),
+    /aria-labelledby/
+  );
+  assert.match(
+    context.openSavedDeviceDialog.toString(),
+    /savedDialogTitle.*savedFormTitle|savedFormTitle.*savedDialogTitle/
+  );
+});
+
+test("the saved device header and rows share a sticky grid layout", () => {
+  const css = fs.readFileSync(
+    path.join(__dirname, "..", "src", "frontend", "styles.css"),
+    "utf8"
+  );
+  const headerRule = css.match(/\.saved-device-header\s*\{[^}]*\}/);
+  const rowRule = css.match(/\.saved-device-row\s*\{[^}]*\}/);
+  assert.ok(headerRule, "missing saved-device-header rule");
+  assert.ok(rowRule, "missing saved-device-row rule");
+
+  const headerColumns = headerRule[0].match(/grid-template-columns:\s*([^;]+);/);
+  const rowColumns = rowRule[0].match(/grid-template-columns:\s*([^;]+);/);
+  assert.ok(headerColumns && rowColumns, "missing grid columns");
+  assert.equal(headerColumns[1].trim(), rowColumns[1].trim());
+  assert.match(headerRule[0], /position:\s*sticky/);
+  assert.match(headerRule[0], /top:\s*0/);
+
+  const actionsRule = css.match(/\.saved-device-actions\s*\{[^}]*\}/);
+  assert.ok(actionsRule);
+  assert.match(actionsRule[0], /justify-content:\s*center/);
+  assert.match(css, /\.saved-device-delete\s*\{[^}]*color:\s*var\(--danger\)/);
 });
 
 test("the sidebar suffix label is merged into one title row", () => {

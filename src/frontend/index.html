@@ -324,10 +324,11 @@
             <button id="savedDevicesEmptyAddLarge" class="secondary-button" type="button">＋ 添加设备</button>
           </div>
           <div id="savedDevicesHeader" class="saved-device-header" hidden>
-            <span class="saved-device-header-cell saved-device-device-cell">设备</span>
+            <span class="saved-device-header-cell">设备名称</span>
+            <span class="saved-device-header-cell">MAC 地址</span>
             <span class="saved-device-header-cell">当前 IP</span>
+            <span class="saved-device-header-cell">用途</span>
             <span class="saved-device-header-cell">状态</span>
-            <span class="saved-device-header-cell saved-device-last">最后发现</span>
             <span class="saved-device-header-cell saved-device-actions-cell">操作</span>
           </div>
           <div id="savedDevicesList" class="saved-devices-list" role="list"></div>
@@ -480,7 +481,7 @@
     <div class="modal saved-device-modal" role="dialog" aria-modal="true" aria-labelledby="savedDialogTitle">
       <div id="savedDeviceView">
         <header class="modal-header">
-          <h3 id="savedDialogTitle">已保存的 MAC</h3>
+          <h3 id="savedDialogTitle">设备详情</h3>
           <button id="savedViewClose" class="icon-button modal-close" type="button" aria-label="关闭">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M6 6 18 18"></path>
@@ -489,10 +490,14 @@
           </button>
         </header>
         <dl class="saved-detail">
+          <dt>设备名称</dt>
+          <dd id="savedViewName"></dd>
+          <dt>用途</dt>
+          <dd id="savedViewNote"></dd>
           <dt>MAC 后四位</dt>
           <dd id="savedViewMac" class="mono-value"></dd>
-          <dt>用途说明</dt>
-          <dd id="savedViewNote"></dd>
+          <dt>完整 MAC</dt>
+          <dd id="savedViewFullMac" class="mono-value"></dd>
           <dt>当前 IP</dt>
           <dd id="savedViewIp" class="mono-value"></dd>
           <dt>最后发现</dt>
@@ -518,6 +523,16 @@
           </button>
         </header>
         <div class="form-field">
+          <label for="savedNameInput">设备名称</label>
+          <input
+            id="savedNameInput"
+            type="text"
+            maxlength="50"
+            placeholder="例如：客厅电视（可选）"
+            autocomplete="off">
+          <span id="savedNameCount" class="field-counter">0 / 50</span>
+        </div>
+        <div class="form-field">
           <label for="savedMacInput">MAC 后四位</label>
           <input
             id="savedMacInput"
@@ -531,7 +546,7 @@
           <p id="savedMacHint" class="field-hint">支持 AA-BB / AA:BB / AABB，重复的 MAC 不能保存。</p>
         </div>
         <div class="form-field">
-          <label for="savedNoteInput">用途说明</label>
+          <label for="savedNoteInput">用途</label>
           <input
             id="savedNoteInput"
             type="text"
